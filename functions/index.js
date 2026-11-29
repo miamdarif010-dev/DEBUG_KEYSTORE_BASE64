@@ -12,6 +12,7 @@ admin.initializeApp();
 
 const db = admin.firestore();
 const serverTimestamp = () => admin.firestore.FieldValue.serverTimestamp();
+const FieldValue = admin.firestore.FieldValue;
 
 setGlobalOptions({
   region: "asia-northeast3",
@@ -154,11 +155,14 @@ exports.onWalletTransactionCreated = onDocumentCreated(
 
     const data = snapshot.data();
 
+    // Do not log the whole document: it holds phone / account numbers.
     console.log(
       "Wallet transaction created:",
       event.params.userId,
       event.params.transactionId,
-      data
+      data.type,
+      data.source,
+      data.amount
     );
 
     return null;
@@ -350,6 +354,7 @@ exports.approveWalletTransaction = onCall(async (request) => {
       message: "Your BuyNova Wallet transaction has been approved.",
       type: "wallet",
       read: false,
+      isRead: false,
       createdAt: serverTimestamp(),
     });
 
@@ -418,6 +423,7 @@ exports.rejectWalletTransaction = onCall(async (request) => {
       message: reason || "Your BuyNova Wallet transaction was rejected.",
       type: "wallet",
       read: false,
+      isRead: false,
       createdAt: serverTimestamp(),
     });
 
@@ -586,6 +592,7 @@ exports.placeWalletOrder = onCall(async (request) => {
       amount: totalAmount,
       currency: "BDT",
       read: false,
+      isRead: false,
       createdAt: serverTimestamp(),
     });
 
@@ -1388,6 +1395,109 @@ exports.migrateResellerPrivacy = onCall(
   }
 );
 
+const STOCK_PATH = /^(products|Products)\/[^/]+$/;
+
+// Cancelled order: the reserved stock goes back to the product (once).
+async function restoreStockForSubOrder(collectionName, subOrderId) {
+  const subRef = db.collection(collectionName).doc(subOrderId);
+
+  await db.runTransaction(async (transaction) => {
+    const subSnap = await transaction.get(subRef);
+
+    if (!subSnap.exists) return;
+
+    const sub = subSnap.data() || {};
+
+    if (sub.stockRestored === true || sub.salesCounted === true) return;
+
+    const list = (Array.isArray(sub.stockReserved) ? sub.stockReserved : []).filter(
+      (r) => r && r.field && STOCK_PATH.test(String(r.path)) && Number(r.qty) > 0
+    );
+
+    if (!list.length) return;
+
+    const snaps = [];
+
+    for (const r of list) {
+      snaps.push(await transaction.get(db.doc(r.path)));
+    }
+
+    snaps.forEach((s, i) => {
+      if (s.exists) {
+        transaction.update(s.ref, {
+          [list[i].field]: FieldValue.increment(Number(list[i].qty)),
+        });
+      }
+    });
+
+    transaction.update(subRef, { stockRestored: true });
+  });
+}
+
+// Delivered order: the sale is counted on the product (once).
+// products.soldCount + salesCount (the seller pages read salesCount),
+// and for a reseller order also the reseller's own listing.
+async function countSaleForSubOrder(collectionName, subOrderId) {
+  const subRef = db.collection(collectionName).doc(subOrderId);
+
+  await db.runTransaction(async (transaction) => {
+    const subSnap = await transaction.get(subRef);
+
+    if (!subSnap.exists) return;
+
+    const sub = subSnap.data() || {};
+
+    if (sub.salesCounted === true || sub.stockRestored === true) return;
+
+    const list = (Array.isArray(sub.stockReserved) ? sub.stockReserved : []).filter(
+      (r) => r && STOCK_PATH.test(String(r.path)) && Number(r.qty) > 0
+    );
+
+    const productSnaps = [];
+
+    for (const r of list) {
+      productSnaps.push(await transaction.get(db.doc(r.path)));
+    }
+
+    const listingSnaps = [];
+
+    if (collectionName === "reseller_orders") {
+      const items = Array.isArray(sub.items) ? sub.items : [];
+
+      for (const item of items) {
+        const id = String((item || {}).productId || "");
+
+        if (!id || id.includes("/")) continue;
+
+        const snap = await transaction.get(
+          db.collection("reseller_products").doc(id)
+        );
+
+        listingSnaps.push({ snap, qty: Number(item.quantity) || 0 });
+      }
+    }
+
+    productSnaps.forEach((s, i) => {
+      if (!s.exists) return;
+
+      const qty = Number(list[i].qty);
+
+      transaction.update(s.ref, {
+        soldCount: FieldValue.increment(qty),
+        salesCount: FieldValue.increment(qty),
+      });
+    });
+
+    listingSnaps.forEach(({ snap, qty }) => {
+      if (snap.exists && qty > 0) {
+        transaction.update(snap.ref, { salesCount: FieldValue.increment(qty) });
+      }
+    });
+
+    transaction.update(subRef, { salesCounted: true });
+  });
+}
+
 async function handleSubOrderStatusChange(event, collectionName) {
   const before =
     event.data &&
@@ -1425,6 +1535,12 @@ async function handleSubOrderStatusChange(event, collectionName) {
 
   if (afterStatus === "cancelled") {
     try {
+      await restoreStockForSubOrder(collectionName, subOrderId);
+    } catch (error) {
+      console.error("Stock restore failed for", collectionName, subOrderId, error);
+    }
+
+    try {
       await refundCancelledSubOrder(
         orderId,
         collectionName,
@@ -1443,6 +1559,12 @@ async function handleSubOrderStatusChange(event, collectionName) {
   }
 
   if (afterStatus === "delivered") {
+    try {
+      await countSaleForSubOrder(collectionName, subOrderId);
+    } catch (error) {
+      console.error("Sale count failed for", collectionName, subOrderId, error);
+    }
+
     try {
       await payoutDeliveredSubOrder(collectionName, subOrderId);
     } catch (error) {
