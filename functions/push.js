@@ -136,7 +136,21 @@ exports.deleteMyAccount = onCall(
         .get();
       return snap.docs.some((d) => OPEN.includes((d.data() || {}).orderStatus));
     };
-    if ((await hasOpen('customerId')) || (await hasOpen('sellerId'))) {
+    const hasOpenReseller = async (field) => {
+      const snap = await db
+        .collection('reseller_orders')
+        .where(field, '==', uid)
+        .limit(100)
+        .get();
+      return snap.docs.some((d) => OPEN.includes((d.data() || {}).orderStatus));
+    };
+    if (
+      (await hasOpen('customerId')) ||
+      (await hasOpen('sellerId')) ||
+      (await hasOpenReseller('customerId')) ||
+      (await hasOpenReseller('sellerId')) ||
+      (await hasOpenReseller('entrepreneurUid'))
+    ) {
       throw new HttpsError(
         'failed-precondition',
         'You still have open orders. Please finish or cancel them first.'
@@ -157,9 +171,8 @@ exports.deleteMyAccount = onCall(
     await removeWhere('reseller_products', 'entrepreneurUid');
     await removeWhere('watchRewardClaims', 'userId');
 
-    // NOTE: products where sellerId == uid are left as they are. Add
-    //   await removeWhere('products', 'sellerId');
-    // above if sellers' products should disappear with the account.
+    // A deleted account must not keep selling: its products are removed too.
+    await removeWhere('products', 'sellerId');
 
     await db.collection('publicProfiles').doc(uid).delete().catch(() => {});
 
