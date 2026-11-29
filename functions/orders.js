@@ -347,6 +347,7 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
           isResellerProduct: true,
           entrepreneurUid: String(listing.entrepreneurUid ?? ''),
           sellerId: productSeller(supplier),
+          stockPath: supplierSnap.ref.path,
           supplierProductId,
           supplierPrice,
           resellerProfit: round2(price - supplierPrice),
@@ -391,6 +392,7 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
         isResellerProduct: false,
         entrepreneurUid: null,
         sellerId: productSeller(product),
+        stockPath: productSnap.ref.path,
         supplierProductId: null,
         supplierPrice: null,
         resellerProfit: null,
@@ -429,6 +431,49 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
     discount = 0;
     appliedCode = null;
     serviceFee = 0;
+
+    // ----- Stock (reads first). The stock is reserved here, inside the same
+    // transaction as the order, so two buyers cannot take the last item.
+    const stockNeed = new Map();
+    for (const l of lines) {
+      stockNeed.set(l.stockPath, (stockNeed.get(l.stockPath) || 0) + l.quantity);
+    }
+
+    const stockPlan = new Map();
+    for (const [path, qty] of stockNeed) {
+      const pSnap = await tx.get(db.doc(path));
+      if (!pSnap.exists) {
+        throw new HttpsError('not-found', 'A product in your cart is no longer available.');
+      }
+      const pd = pSnap.data() || {};
+      const field =
+        typeof pd.stock === 'number'
+          ? 'stock'
+          : typeof pd.stockQuantity === 'number'
+            ? 'stockQuantity'
+            : null;
+      if (field && pd[field] < qty) {
+        throw new HttpsError(
+          'failed-precondition',
+          'Not enough stock for a product in your cart.'
+        );
+      }
+      stockPlan.set(path, { ref: pSnap.ref, field, qty });
+    }
+
+    // What one sub-order reserved (used to give the stock back on cancel
+    // and to count the sale on delivery).
+    const reservedOf = (group) => {
+      const m = new Map();
+      for (const l of group) {
+        m.set(l.stockPath, (m.get(l.stockPath) || 0) + l.quantity);
+      }
+      return [...m].map(([path, qty]) => ({
+        path,
+        field: stockPlan.get(path)?.field || null,
+        qty,
+      }));
+    };
 
     // ----- Coupon (all reads before writes) -----
     const code = String(couponCode || '').trim().toUpperCase();
@@ -492,6 +537,12 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
       0,
       round2(subtotal + deliveryFee - discount + serviceFee)
     );
+
+    for (const p of stockPlan.values()) {
+      if (p.field) {
+        tx.update(p.ref, { [p.field]: FieldValue.increment(-p.qty) });
+      }
+    }
 
     // ----- Main order -----
     // The buyer can read this document, so it must NOT contain the
@@ -621,6 +672,7 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
         discountShare: p.discountShare,
         sellerEarning: round2(p.base - p.discountShare),
         serviceFeeShare: p.serviceFeeShare,
+        stockReserved: reservedOf(group),
         currency: 'BDT',
         paymentMethod,
         paymentStatus: 'pending',
@@ -671,6 +723,7 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
         customerPhone: String(address.phone ?? ''),
         address: String(address.address ?? address.addressLine1 ?? ''),
         deliveryZone: zone,
+        stockReserved: reservedOf(group),
         items: group.map((l) => ({
           productId: l.id,
           name: l.name,
@@ -784,6 +837,31 @@ exports.cancelUnpaidOrder = onCall({ region: REGION }, async (request) => {
   ]);
 
   const batch = db.batch();
+
+  // Give the reserved stock back.
+  const back = new Map();
+  [...sellerSnap.docs, ...resellerSnap.docs].forEach((d) => {
+    const list = Array.isArray(d.data().stockReserved) ? d.data().stockReserved : [];
+    list.forEach((r) => {
+      if (!r || !r.field || !/^(products|Products)\/[^/]+$/.test(String(r.path))) return;
+      const key = `${r.path}|${r.field}`;
+      const prev = back.get(key);
+      back.set(key, {
+        path: r.path,
+        field: r.field,
+        qty: (prev ? prev.qty : 0) + (Number(r.qty) || 0),
+      });
+    });
+  });
+  const backList = [...back.values()];
+  if (backList.length) {
+    const backSnaps = await db.getAll(...backList.map((r) => db.doc(r.path)));
+    backSnaps.forEach((s, i) => {
+      if (s.exists) {
+        batch.update(s.ref, { [backList[i].field]: FieldValue.increment(backList[i].qty) });
+      }
+    });
+  }
 
   sellerSnap.docs.forEach((d) => batch.delete(d.ref));
   resellerSnap.docs.forEach((d) => {
