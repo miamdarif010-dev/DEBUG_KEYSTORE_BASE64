@@ -1533,6 +1533,45 @@ async function handleSubOrderStatusChange(event, collectionName) {
     return null;
   }
 
+  // Tell the buyer (server side, so nobody can forge a notification).
+  try {
+    const customerId = String(after.customerId || "");
+    const titles = {
+      confirmed: "Order Confirmed",
+      processing: "Order Processing",
+      shipped: "Order Shipped",
+      delivered: "Order Delivered",
+      cancelled: "Order Cancelled",
+    };
+    const messages = {
+      confirmed: "Your order has been confirmed by the seller.",
+      processing: "Your order is now being prepared.",
+      shipped: "Your order has been shipped.",
+      delivered: "Your order has been delivered successfully.",
+      cancelled: "Your order has been cancelled by the seller.",
+    };
+
+    if (customerId && titles[afterStatus]) {
+      await db
+        .collection("users")
+        .doc(customerId)
+        .collection("notifications")
+        .add({
+          title: titles[afterStatus],
+          message: messages[afterStatus],
+          type: ["shipped", "delivered", "cancelled"].includes(afterStatus)
+            ? afterStatus
+            : "order",
+          orderId: String(orderId),
+          orderStatus: afterStatus,
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+    }
+  } catch (error) {
+    console.error("Buyer notification failed for", orderId, error);
+  }
+
   if (afterStatus === "cancelled") {
     try {
       await restoreStockForSubOrder(collectionName, subOrderId);
