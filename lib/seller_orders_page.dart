@@ -93,77 +93,6 @@ class SellerOrdersPage extends StatelessWidget {
   }
 
   // ===========================================================
-  // NOTIFICATION TITLE
-  // ===========================================================
-
-  String _notificationTitle(String status) {
-    switch (status.toLowerCase()) {
-      case 'confirmed':
-        return 'Order Confirmed';
-      case 'processing':
-        return 'Order Processing';
-      case 'shipped':
-        return 'Order Shipped';
-      case 'delivered':
-        return 'Order Delivered';
-      case 'cancelled':
-        return 'Order Cancelled';
-      default:
-        return 'Order Updated';
-    }
-  }
-
-  // ===========================================================
-  // NOTIFICATION MESSAGE
-  // ===========================================================
-
-  String _notificationMessage({
-    required String status,
-    required String sellerName,
-  }) {
-    switch (status.toLowerCase()) {
-      case 'confirmed':
-        return 'Your order has been confirmed by $sellerName.';
-
-      case 'processing':
-        return 'Your order is now being prepared by $sellerName.';
-
-      case 'shipped':
-        return 'Your order has been shipped by $sellerName.';
-
-      case 'delivered':
-        return 'Your order has been delivered successfully.';
-
-      case 'cancelled':
-        return 'Your order has been cancelled by $sellerName.';
-
-      default:
-        return 'Your order status has been updated to '
-            '${_statusText(status)}.';
-    }
-  }
-
-  // ===========================================================
-  // NOTIFICATION TYPE
-  // ===========================================================
-
-  String _notificationType(String status) {
-    switch (status.toLowerCase()) {
-      case 'shipped':
-        return 'shipped';
-
-      case 'delivered':
-        return 'delivered';
-
-      case 'cancelled':
-        return 'cancelled';
-
-      default:
-        return 'order';
-    }
-  }
-
-  // ===========================================================
   // FORMAT DATE
   // ===========================================================
 
@@ -494,54 +423,6 @@ class SellerOrdersPage extends StatelessWidget {
   }
 
   // ===========================================================
-  // CREATE BUYER NOTIFICATION
-  // ===========================================================
-
-  void _addBuyerNotification({
-    required WriteBatch batch,
-    required String customerId,
-    required String orderId,
-    required String sellerId,
-    required String sellerName,
-    required String newStatus,
-  }) {
-    if (customerId.isEmpty || orderId.isEmpty) {
-      return;
-    }
-
-    final firestore =
-        FirebaseFirestore.instance;
-
-    final notificationRef = firestore
-        .collection('users')
-        .doc(customerId)
-        .collection('notifications')
-        .doc();
-
-    batch.set(
-      notificationRef,
-      {
-        'title':
-            _notificationTitle(newStatus),
-        'message': _notificationMessage(
-          status: newStatus,
-          sellerName: sellerName,
-        ),
-        'type':
-            _notificationType(newStatus),
-        'orderId': orderId,
-        'sellerId': sellerId,
-        'sellerName': sellerName,
-        'customerId': customerId,
-        'orderStatus': newStatus,
-        'isRead': false,
-        'createdAt':
-            FieldValue.serverTimestamp(),
-      },
-    );
-  }
-
-  // ===========================================================
   // UPDATE ORDER STATUS
   //
   // Direct:
@@ -638,23 +519,6 @@ class SellerOrdersPage extends StatelessWidget {
           'updatedAt':
               FieldValue.serverTimestamp(),
         },
-      );
-
-      final sellerName =
-          user.displayName?.trim().isNotEmpty ==
-                  true
-              ? user.displayName!.trim()
-              : 'Seller';
-
-      _addBuyerNotification(
-        batch: batch,
-        customerId: customerId,
-        orderId: mainOrderId.isNotEmpty
-            ? mainOrderId
-            : orderDocumentId,
-        sellerId: sellerId,
-        sellerName: sellerName,
-        newStatus: newStatus,
       );
 
       await batch.commit();
