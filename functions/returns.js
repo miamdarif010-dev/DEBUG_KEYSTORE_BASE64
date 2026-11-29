@@ -33,6 +33,7 @@
 
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentUpdated } = require('firebase-functions/v2/firestore');
 
 if (!admin.apps.length) admin.initializeApp();
 
@@ -550,3 +551,60 @@ const completeReturnRefund = onCall({ region: REGION }, async (request) => {
 });
 
 module.exports = { completeReturnRefund };
+
+// ---------------------------------------------------------------------------
+// onReturnRequestStatusChanged
+// Tells the buyer when the seller approves / rejects / processes a return or
+// refund request. Written by the server so nobody can forge notifications.
+// ("completed" is skipped: completeReturnRefund already notifies the buyer.)
+// ---------------------------------------------------------------------------
+exports.onReturnRequestStatusChanged = onDocumentUpdated(
+  { document: 'return_refund_requests/{requestId}', region: REGION },
+  async (event) => {
+    const before = event.data && event.data.before && event.data.before.data();
+    const after = event.data && event.data.after && event.data.after.data();
+
+    if (!before || !after) return null;
+
+    const status = String(after.status || 'pending').toLowerCase();
+
+    if (status === String(before.status || 'pending').toLowerCase()) return null;
+    if (!['approved', 'rejected', 'processing'].includes(status)) return null;
+
+    const customerId = String(after.customerId || '');
+    if (!customerId) return null;
+
+    const type = String(after.requestType || '').toLowerCase() === 'refund' ? 'refund' : 'return';
+    const Type = type === 'refund' ? 'Refund' : 'Return';
+    const productName = String(after.productName || 'Product');
+    const sellerMessage = String(after.sellerMessage || '').trim().slice(0, 500);
+
+    const verb = {
+      approved: 'has been approved by the seller',
+      rejected: 'has been rejected by the seller',
+      processing: 'is now being processed',
+    }[status];
+
+    let message = `Your ${type} request for "${productName}" ${verb}.`;
+    if (sellerMessage && status !== 'processing') {
+      message += `\n\nSeller message: ${sellerMessage}`;
+    }
+
+    try {
+      await db.collection('users').doc(customerId).collection('notifications').add({
+        title: `${Type} Request ${status[0].toUpperCase()}${status.slice(1)}`,
+        message,
+        type: 'return_refund',
+        requestId: event.params.requestId,
+        orderId: String(after.orderId || ''),
+        requestStatus: status,
+        isRead: false,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      console.error('Return notification failed:', event.params.requestId, error);
+    }
+
+    return null;
+  }
+);
