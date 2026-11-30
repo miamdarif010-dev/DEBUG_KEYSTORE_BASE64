@@ -29,6 +29,13 @@
           "functionId": "sharePage",
           "region": "asia-northeast3"
         }
+      },
+      {
+        "source": "/i/**",
+        "function": {
+          "functionId": "sharePage",
+          "region": "asia-northeast3"
+        }
       }
     ],
     "headers": [
