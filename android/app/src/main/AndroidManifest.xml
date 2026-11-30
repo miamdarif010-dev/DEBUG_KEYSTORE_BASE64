@@ -41,6 +41,7 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="buynova" android:host="r"/>
                 <data android:scheme="buynova" android:host="p"/>
+                <data android:scheme="buynova" android:host="i"/>
             </intent-filter>
             <!-- Shared web links https://buynova-cc5dd.web.app/r/... and /p/...
                  open the app when it is installed (needs assetlinks.json
@@ -56,6 +57,9 @@
                 <data android:scheme="https"
                       android:host="buynova-cc5dd.web.app"
                       android:pathPrefix="/p/"/>
+                <data android:scheme="https"
+                      android:host="buynova-cc5dd.web.app"
+                      android:pathPrefix="/i/"/>
             </intent-filter>
         </activity>
         <meta-data android:name="flutterEmbedding" android:value="2"/>
@@ -68,4 +72,3 @@
             android:value="ca-app-pub-3940256099942544~3347511713"/>
     </application>
 </manifest>
-
