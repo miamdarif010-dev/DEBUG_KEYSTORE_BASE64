@@ -13,7 +13,10 @@ import 'package:share_plus/share_plus.dart';
 /// - Every number comes LIVE from platformSettings/monetization, the same
 ///   document the Admin edits in Admin Panel > Reward Settings.
 class InvitePage extends StatefulWidget {
-  const InvitePage({super.key});
+  const InvitePage({super.key, this.initialCode});
+
+  /// Set when the page is opened from an invite link (…/i/CODE).
+  final String? initialCode;
 
   @override
   State<InvitePage> createState() => _InvitePageState();
@@ -32,6 +35,10 @@ class _InvitePageState extends State<InvitePage> {
   @override
   void initState() {
     super.initState();
+    final start = widget.initialCode?.trim().toUpperCase() ?? '';
+    if (start.isNotEmpty) {
+      _codeController.text = start;
+    }
     _loadMyCode();
   }
 
@@ -191,7 +198,8 @@ class _InvitePageState extends State<InvitePage> {
                     final message = code == null
                         ? ''
                         : 'Join me on BuyNova and earn reward points! '
-                            'Use my invite code: $code';
+                            'Use my invite code: $code\n'
+                            'https://buynova-cc5dd.web.app/i/$code';
 
                     return ListView(
                       padding: const EdgeInsets.all(16),
