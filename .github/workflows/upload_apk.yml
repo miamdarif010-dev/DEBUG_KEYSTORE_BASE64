@@ -1,0 +1,43 @@
+name: BuyNova Publish APK
+
+# After "BuyNova Build APK" finishes successfully, the new APK is copied to
+# Firebase Storage as app-release.apk. The website download button
+# (downloadApp function) serves exactly that file, so the link always gives
+# the latest app.
+on:
+  workflow_run:
+    workflows: ["BuyNova Build APK"]
+    types: [completed]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Download the APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id || github.run_id }}
+          path: apk
+
+      - name: Find the APK
+        run: |
+          find apk -name "*.apk" -print
+          APK=$(find apk -name "*.apk" | head -n 1)
+          test -n "$APK"
+          cp "$APK" app-release.apk
+          ls -l app-release.apk
+
+      - name: Login to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Upload to Firebase Storage
+        run: gcloud storage cp app-release.apk gs://buynova-cc5dd.firebasestorage.app/app-release.apk
