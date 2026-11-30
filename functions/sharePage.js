@@ -88,6 +88,7 @@ exports.sharePage = onRequest(
       id = null;
     }
     const wants = (kind === "p" || kind === "r") && id;
+    const isInvite = kind === "i" && id && /^[A-Za-z0-9]{3,20}$/.test(id);
 
     let html, l;
     try {
@@ -110,6 +111,28 @@ exports.sharePage = onRequest(
         chosenImage: picked && picked.url,
         usedDefaultImage: !!(picked && picked.fallback),
       });
+    }
+
+    if (isInvite) {
+      const code = id.toUpperCase();
+      const name = "BuyNova - Join and earn reward points";
+      const desc = `Use my invite code ${code} on BuyNova and earn reward points.`;
+      const url = `${SITE}/i/${encodeURIComponent(code)}`;
+      const tags =
+        `<meta property="og:site_name" content="BuyNova">\n` +
+        `<meta property="og:type" content="website">\n` +
+        `<meta property="og:title" content="${esc(name)}">\n` +
+        `<meta property="og:description" content="${esc(desc)}">\n` +
+        `<meta property="og:url" content="${esc(url)}">\n` +
+        `<meta name="description" content="${esc(desc)}">\n` +
+        `<meta property="og:image" content="${esc(DEFAULT_IMG)}">\n` +
+        `<meta name="twitter:card" content="summary_large_image">\n` +
+        `<meta name="twitter:image" content="${esc(DEFAULT_IMG)}">\n`;
+      html = html.replace(
+        /<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*"|name="description")[^>]*>\s*/gi,
+        ""
+      );
+      html = html.replace(/<title>[^<]*<\/title>/i, () => `<title>${esc(name)}</title>\n${tags}`);
     }
 
     if (wants) {
