@@ -6,6 +6,9 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'invite_page.dart';
 import 'product_details_page.dart';
 
 /// CHANGE THIS to your Firebase Hosting domain, e.g. buynova-12345.web.app
@@ -13,7 +16,8 @@ const String kLinkHost = 'buynova-cc5dd.web.app';
 
 const String _kFunctionsRegion = 'asia-northeast3';
 
-/// Parsed deep link. kind = 'r' (reseller listing) or 'p' (normal product).
+/// Parsed deep link. kind = 'r' (reseller listing), 'p' (normal product)
+/// or 'i' (invite code).
 class ParsedLink {
   final String kind;
   final String id;
@@ -47,7 +51,7 @@ class ResellerLink {
     final segments = uri.pathSegments;
 
     if (uri.scheme == 'buynova') {
-      if ((uri.host == 'r' || uri.host == 'p') &&
+      if ((uri.host == 'r' || uri.host == 'p' || uri.host == 'i') &&
           segments.isNotEmpty &&
           segments[0].isNotEmpty) {
         return ParsedLink(uri.host, segments[0]);
@@ -58,7 +62,7 @@ class ResellerLink {
     if (uri.host != kLinkHost) return null;
 
     if (segments.length >= 2 &&
-        (segments[0] == 'r' || segments[0] == 'p') &&
+        (segments[0] == 'r' || segments[0] == 'p' || segments[0] == 'i') &&
         segments[1].isNotEmpty) {
       return ParsedLink(segments[0], segments[1]);
     }
@@ -152,6 +156,26 @@ class ResellerLinkHandler {
     final context = navigatorKey.currentContext;
 
     if (navigator == null || context == null) return;
+
+    if (link.kind == 'i') {
+      final code = link.id.trim().toUpperCase();
+
+      if (FirebaseAuth.instance.currentUser == null) {
+        _message(
+          context,
+          'Please log in or sign up first, then open Invite & Earn '
+          'and enter the code $code.',
+        );
+        return;
+      }
+
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => InvitePage(initialCode: code),
+        ),
+      );
+      return;
+    }
 
     try {
       final isProduct = link.kind == 'p';
