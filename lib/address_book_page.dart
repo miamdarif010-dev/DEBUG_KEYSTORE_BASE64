@@ -155,7 +155,7 @@ class AddressBookPage extends StatelessWidget {
                     ),
                   ),
                 );
-              } catch (e) {
+              } catch (_) {
                 if (!context.mounted) return;
 
                 setState(() {
@@ -163,9 +163,9 @@ class AddressBookPage extends StatelessWidget {
                 });
 
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
+                  const SnackBar(
                     content: Text(
-                      'Could not save address.\n$e',
+                      'Could not save the address. Please try again.',
                     ),
                   ),
                 );
@@ -373,13 +373,13 @@ class AddressBookPage extends StatelessWidget {
           ),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text(
-            'Could not delete address.\n$e',
+            'Could not delete the address. Please try again.',
           ),
         ),
       );
@@ -436,13 +436,13 @@ class AddressBookPage extends StatelessWidget {
           ),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text(
-            'Could not update default address.\n$e',
+            'Could not update the default address. Please try again.',
           ),
         ),
       );
@@ -721,9 +721,8 @@ class AddressBookPage extends StatelessWidget {
               child: Padding(
                 padding:
                     const EdgeInsets.all(24),
-                child: Text(
-                  'Unable to load addresses.\n\n'
-                  '${snapshot.error}',
+                child: const Text(
+                  'Unable to load addresses. Please try again.',
                   textAlign:
                       TextAlign.center,
                 ),
