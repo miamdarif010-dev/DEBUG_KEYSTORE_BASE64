@@ -587,17 +587,17 @@ exports.createOrder = onCall({ region: REGION }, async (request) => {
     });
 
     // ----- Group lines: per seller, and per reseller+supplier -----
+    // One sub-order PER PRODUCT LINE, so a seller / reseller can confirm,
+    // ship, deliver or cancel each product on its own.
+    let lineNo = 0;
     const sellerGroups = new Map();
     for (const l of lines.filter((x) => !x.isResellerProduct)) {
-      if (!sellerGroups.has(l.sellerId)) sellerGroups.set(l.sellerId, []);
-      sellerGroups.get(l.sellerId).push(l);
+      sellerGroups.set(`${l.sellerId}_${lineNo++}`, [l]);
     }
 
     const resellerGroups = new Map();
     for (const l of lines.filter((x) => x.isResellerProduct)) {
-      const key = `${l.entrepreneurUid}_${l.sellerId}`;
-      if (!resellerGroups.has(key)) resellerGroups.set(key, []);
-      resellerGroups.get(key).push(l);
+      resellerGroups.set(`${l.entrepreneurUid}_${l.sellerId}_${lineNo++}`, [l]);
     }
 
     // ----- Split the coupon discount -----
