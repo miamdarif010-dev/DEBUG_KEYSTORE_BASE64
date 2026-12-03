@@ -1551,6 +1551,15 @@ async function handleSubOrderStatusChange(event, collectionName) {
       cancelled: "Your order has been cancelled by the seller.",
     };
 
+    const firstItem = Array.isArray(after.items) && after.items[0]
+      ? String(after.items[0].name || "").slice(0, 60)
+      : "";
+    if (firstItem) {
+      for (const k of Object.keys(messages)) {
+        messages[k] = `${messages[k].replace(/\.$/, "")}: ${firstItem}`;
+      }
+    }
+
     if (customerId && titles[afterStatus]) {
       await db
         .collection("users")
@@ -1628,6 +1637,57 @@ async function handleSubOrderStatusChange(event, collectionName) {
 
   return null;
 }
+
+// Tell the seller / reseller when a NEW order arrives (server side).
+async function notifyNewSubOrder(event, kind) {
+  const d = event.data && event.data.data();
+  if (!d) return null;
+
+  const first = Array.isArray(d.items) && d.items[0] ? d.items[0] : {};
+  const name = String(first.name || "a product").slice(0, 60);
+  const qty = Number(first.quantity) || 1;
+  const orderId = String(d.orderId || "");
+
+  const targets = [];
+  if (kind === "seller_orders") {
+    if (d.sellerId) targets.push([String(d.sellerId), "New Order"]);
+  } else {
+    if (d.entrepreneurUid) {
+      targets.push([String(d.entrepreneurUid), "New Reseller Order"]);
+    }
+    if (d.sellerId) targets.push([String(d.sellerId), "New Order to Ship"]);
+  }
+
+  for (const [uid, title] of targets) {
+    try {
+      await db
+        .collection("users")
+        .doc(uid)
+        .collection("notifications")
+        .add({
+          title,
+          message: `${name} x${qty} - please check your orders.`,
+          type: "new_order",
+          orderId,
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+    } catch (error) {
+      console.error("New order notification failed", uid, error);
+    }
+  }
+  return null;
+}
+
+exports.onSellerOrderCreated = onDocumentCreated(
+  "seller_orders/{subOrderId}",
+  (event) => notifyNewSubOrder(event, "seller_orders")
+);
+
+exports.onResellerOrderCreated = onDocumentCreated(
+  "reseller_orders/{subOrderId}",
+  (event) => notifyNewSubOrder(event, "reseller_orders")
+);
 
 exports.onSellerOrderStatusChanged = onDocumentUpdated(
   "seller_orders/{subOrderId}",
