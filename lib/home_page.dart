@@ -3313,6 +3313,5 @@ class _SkeletonGrid extends StatelessWidget {
   }
 }
 
-/// Fresh Bazar logo shown in the bottom navigation bar.
-class _FreshNavIcon extends StatelessWidget {
-  fin
+
+
