@@ -1100,7 +1100,7 @@ extension _AdminUsersPart on _AdminPanelPageState {
     if (confirm != true) return;
 
     try {
-      final callable = FirebaseFunctions.instance
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-northeast3')
           .httpsCallable('adminDeleteUser');
 
       await callable.call({
