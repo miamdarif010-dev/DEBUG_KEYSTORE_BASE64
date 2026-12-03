@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -34,7 +35,20 @@ import 'spin_game_page.dart';
 part 'home_page_image_search.dart';
 part 'home_page_drawer.dart';
 
-typedef _Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
+/// One feed entry (a normal product, or a reseller listing).
+class _Doc {
+  final String id;
+  final Map<String, dynamic> _data;
+
+  const _Doc(this.id, this._data);
+
+  Map<String, dynamic> data() => _data;
+
+  bool get isReseller => _data['_isReseller'] == true;
+}
+
+List<_Doc> _toDocs(QuerySnapshot<Map<String, dynamic>> snap) =>
+    snap.docs.map((d) => _Doc(d.id, d.data())).toList();
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -75,6 +89,7 @@ class _HomePageState extends State<HomePage>
   User? _user = FirebaseAuth.instance.currentUser;
 
   List<_Doc> _allProducts = [];
+  List<_Doc> _resellerDocs = []; // reseller listings (public, no profit)
   List<_Doc> _sliderDocs = [];
 
   bool _productsLoaded = false;
@@ -188,6 +203,7 @@ class _HomePageState extends State<HomePage>
 
     // PRODUCTS + ADMIN SLIDER (one stream each for the whole page)
     _subscribeProducts();
+    _loadResellerListings();
 
     _sliderSub =
         FirebaseFirestore.instance.collection('homeSlider').snapshots().listen(
@@ -195,7 +211,7 @@ class _HomePageState extends State<HomePage>
         if (!mounted) return;
 
         setState(() {
-          _sliderDocs = snap.docs;
+          _sliderDocs = _toDocs(snap);
           _recompute();
         });
       },
@@ -454,7 +470,7 @@ class _HomePageState extends State<HomePage>
         if (!mounted) return;
 
         setState(() {
-          _allProducts = snap.docs;
+          _allProducts = _toDocs(snap);
           _productsLoaded = true;
           _productsError = false;
           _recompute();
@@ -478,6 +494,49 @@ class _HomePageState extends State<HomePage>
       const Duration(seconds: 6),
       onTimeout: () {},
     );
+  }
+
+  /// Reseller listings are not readable straight from Firestore (they hold
+  /// the reseller's profit). The server function returns only public fields.
+  Future<void> _loadResellerListings() async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(
+        region: 'asia-northeast3',
+      ).httpsCallable('getShopProducts').call();
+
+      final raw = (res.data as Map)['items'];
+      final list = <_Doc>[];
+
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is! Map || item['kind'] != 'r') continue;
+
+          final price = item['price'];
+          final original = item['originalPrice'];
+
+          list.add(
+            _Doc(item['id'].toString(), {
+              'name': item['name']?.toString() ?? '',
+              'imageUrl': item['imageUrl']?.toString() ?? '',
+              'price': price is num ? price.toDouble() : 0.0,
+              'originalPrice': original is num ? original.toDouble() : null,
+              'currency': 'BDT',
+              'category': item['category']?.toString() ?? '',
+              '_isReseller': true,
+            }),
+          );
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _resellerDocs = list;
+        _recompute();
+      });
+    } catch (_) {
+      // Reseller listings are optional. The normal products still show.
+    }
   }
 
   void _bindFavorites(User? u) {
@@ -542,7 +601,44 @@ class _HomePageState extends State<HomePage>
       out.add(doc);
     }
 
-    _visibleProducts = out;
+    // Reseller listings: shown among the products (one after every 4).
+    final resellers = <_Doc>[];
+
+    for (final doc in _resellerDocs) {
+      final data = doc.data();
+
+      if (!_matchesCategory(data)) continue;
+
+      if (_searchQuery.isNotEmpty) {
+        final name = data['name']?.toString().toLowerCase() ?? '';
+
+        if (!name.contains(_searchQuery)) continue;
+      }
+
+      resellers.add(doc);
+    }
+
+    if (resellers.isEmpty) {
+      _visibleProducts = out;
+    } else {
+      final merged = <_Doc>[];
+      var r = 0;
+
+      for (var i = 0; i < out.length; i++) {
+        merged.add(out[i]);
+
+        if ((i + 1) % 4 == 0 && r < resellers.length) {
+          merged.add(resellers[r++]);
+        }
+      }
+
+      while (r < resellers.length) {
+        merged.add(resellers[r++]);
+      }
+
+      _visibleProducts = merged;
+    }
+
     _categoryImages = images;
     _allCategoryImage = firstImage;
   }
@@ -551,6 +647,8 @@ class _HomePageState extends State<HomePage>
     HapticFeedback.selectionClick();
 
     _visibleCount = _pageSize;
+
+    _loadResellerListings();
 
     await _subscribeProducts();
   }
@@ -895,11 +993,46 @@ class _HomePageState extends State<HomePage>
   // PRODUCT DETAILS
   // =========================================================
 
-  void _openProductDetails({
+  Future<void> _openProductDetails({
     required String productId,
     required Map<String, dynamic> product,
-  }) {
-    Navigator.push(
+  }) async {
+    if (product['_isReseller'] == true) {
+      try {
+        final result = await FirebaseFunctions.instanceFor(
+          region: 'asia-northeast3',
+        ).httpsCallable('getResellerListing').call({'listingId': productId});
+
+        final json = jsonDecode(jsonEncode(result.data)) as Map<String, dynamic>;
+
+        final listing = Map<String, dynamic>.from(json['listing'] as Map);
+
+        if (!mounted) return;
+
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => ProductDetailsPage(
+              productId: productId,
+              product: listing,
+            ),
+          ),
+        );
+      } catch (_) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open this product.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+
+      return;
+    }
+
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => ProductDetailsPage(
@@ -3182,18 +3315,4 @@ class _SkeletonGrid extends StatelessWidget {
 
 /// Fresh Bazar logo shown in the bottom navigation bar.
 class _FreshNavIcon extends StatelessWidget {
-  final double size;
-
-  const _FreshNavIcon({required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Image.asset(
-      'assets/fresh_logo.png',
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) => Icon(Icons.eco, size: size),
-    );
-  }
-}
+  fin
