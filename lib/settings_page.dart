@@ -582,55 +582,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  void _showCurrencyDialog() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return ValueListenableBuilder<String>(
-          valueListenable: AppSettings.currency,
-          builder: (context, currency, child) {
-            return AlertDialog(
-              title: Text('Currency'.tr),
-              content: RadioGroup<String>(
-                groupValue: currency,
-                onChanged: (value) {
-                  if (value == null) return;
-                  AppSettings.setCurrency(value);
-                  Navigator.pop(dialogContext);
-                },
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RadioListTile<String>(
-                      value: 'BDT',
-                      title: Text('৳ Bangladeshi Taka'),
-                    ),
-                    RadioListTile<String>(
-                      value: 'KRW',
-                      title: Text('₩ Korean Won'),
-                    ),
-                    RadioListTile<String>(
-                      value: 'USD',
-                      title: Text('\$ US Dollar'),
-                    ),
-                    RadioListTile<String>(
-                      value: 'INR',
-                      title: Text('₹ Indian Rupee'),
-                    ),
-                    RadioListTile<String>(
-                      value: 'EUR',
-                      title: Text('€ Euro'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   void _showVideoQualityDialog() {
     showDialog(
       context: context,
@@ -663,23 +614,6 @@ class _SettingsPageState extends State<SettingsPage> {
         );
       },
     );
-  }
-
-  String _currencyName(String currency) {
-    switch (currency) {
-      case 'BDT':
-        return '৳ Bangladeshi Taka';
-      case 'USD':
-        return '\$ US Dollar';
-      case 'INR':
-        return '₹ Indian Rupee';
-      case 'EUR':
-        return '€ Euro';
-      case 'KRW':
-        return '₩ Korean Won';
-      default:
-        return '৳ Bangladeshi Taka';
-    }
   }
 
   // ---------------------------------------------------------------
@@ -906,18 +840,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: 'Language',
                 subtitle: language,
                 onTap: _showLanguageDialog,
-              );
-            },
-          ),
-
-          ValueListenableBuilder<String>(
-            valueListenable: AppSettings.currency,
-            builder: (context, currency, child) {
-              return _navTile(
-                icon: Icons.currency_exchange,
-                title: 'Currency',
-                subtitle: _currencyName(currency),
-                onTap: _showCurrencyDialog,
               );
             },
           ),
