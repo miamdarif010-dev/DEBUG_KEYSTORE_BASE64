@@ -77,7 +77,7 @@ async function getListing(kind, id) {
 }
 
 exports.sharePage = onRequest(
-  { region: REGION, memory: "256MiB", timeoutSeconds: 30 },
+  { region: REGION, memory: "256MiB", timeoutSeconds: 30, minInstances: 1 },
   async (req, res) => {
     const parts = req.path.split("/").filter(Boolean);
     const kind = parts[0];
