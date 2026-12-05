@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:app_links/app_links.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -101,6 +103,38 @@ class ResellerLinkHandler {
       }
     } catch (e) {
       debugPrint('Initial link failed: $e');
+    }
+
+    // First launch after install: the website copied the product link.
+    unawaited(_openFromClipboardOnce());
+  }
+
+  /// Runs only once per install. If the clipboard holds a BuyNova product /
+  /// invite link (copied by the website's Download button), open it.
+  Future<void> _openFromClipboardOnce() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+
+      if (prefs.getBool('deferred_link_checked') == true) return;
+
+      // The app must be in front before Android allows reading the clipboard.
+      await Future.delayed(const Duration(milliseconds: 2500));
+
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+
+      await prefs.setBool('deferred_link_checked', true);
+
+      if (text.isEmpty || text.length > 200) return;
+
+      final uri = Uri.tryParse(text);
+
+      if (uri == null || ResellerLink.parse(uri) == null) return;
+
+      await Clipboard.setData(const ClipboardData(text: ''));
+      await _handle(uri);
+    } catch (e) {
+      debugPrint('Clipboard link failed: $e');
     }
   }
 
