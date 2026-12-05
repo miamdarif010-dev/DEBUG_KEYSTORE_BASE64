@@ -195,6 +195,16 @@ var listingId = ((kind === 'r' || kind === 'p') && parts[1])
 
 $('download').href = DOWNLOAD_URL;
 $('download').hidden = false;
+
+// Remember the product / invite link: the app reads it from the clipboard the
+// first time it opens after install and goes straight to that page.
+$('download').addEventListener('click', function () {
+  try {
+    if (/^[pri]$/.test(kind || '') && parts[1] && navigator.clipboard) {
+      navigator.clipboard.writeText(location.origin + location.pathname).catch(function () {});
+    }
+  } catch (e) {}
+});
 $('openApp').hidden = false;
 $('website').href = WEBSITE_URL;
 $('website').hidden = false;
