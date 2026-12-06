@@ -118,6 +118,7 @@ class SellerPage extends StatelessWidget {
     required String subtitle,
     required VoidCallback onTap,
     bool enabled = true,
+    int badge = 0,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -183,6 +184,34 @@ class SellerPage extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (badge > 0) ...[
+                    Container(
+                      constraints: const BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Colors.red,
+                        borderRadius: BorderRadius.all(
+                          Radius.circular(14),
+                        ),
+                      ),
+                      child: Text(
+                        badge > 99 ? '99+' : '$badge',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   const Icon(
                     Icons.chevron_right,
                     color: Colors.grey,
@@ -193,6 +222,53 @@ class SellerPage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  // =========================================================
+  // NEW ORDERS COUNT (orders still in "placed")
+  // =========================================================
+
+  Widget _ordersMenuCard(
+    BuildContext context,
+    String uid,
+    bool isApproved,
+  ) {
+    final db = FirebaseFirestore.instance;
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db
+          .collection('seller_orders')
+          .where('sellerId', isEqualTo: uid)
+          .where('orderStatus', isEqualTo: 'placed')
+          .snapshots(),
+      builder: (context, directSnap) {
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: db
+              .collection('reseller_orders')
+              .where('sellerId', isEqualTo: uid)
+              .where('orderStatus', isEqualTo: 'placed')
+              .snapshots(),
+          builder: (context, resellerSnap) {
+            final count = (directSnap.data?.docs.length ?? 0) +
+                (resellerSnap.data?.docs.length ?? 0);
+
+            return _menuCard(
+              context: context,
+              icon: Icons.receipt_long_outlined,
+              title: 'Orders',
+              subtitle: count > 0
+                  ? '$count new order${count == 1 ? '' : 's'} waiting for you.'
+                  : 'View orders containing your products.',
+              enabled: isApproved,
+              badge: count,
+              onTap: () {
+                _openSellerOrders(context);
+              },
+            );
+          },
+        );
+      },
     );
   }
 
@@ -909,17 +985,7 @@ class SellerPage extends StatelessWidget {
                       },
                     ),
 
-                    _menuCard(
-                      context: context,
-                      icon: Icons.receipt_long_outlined,
-                      title: 'Orders',
-                      subtitle:
-                          'View orders containing your products.',
-                      enabled: isApproved,
-                      onTap: () {
-                        _openSellerOrders(context);
-                      },
-                    ),
+                    _ordersMenuCard(context, user.uid, isApproved),
 
                     _menuCard(
                       context: context,
