@@ -1551,6 +1551,13 @@ async function handleSubOrderStatusChange(event, collectionName) {
       cancelled: "Your order has been cancelled by the seller.",
     };
 
+    const firstImage =
+      Array.isArray(after.items) &&
+      after.items[0] &&
+      typeof after.items[0].imageUrl === "string" &&
+      after.items[0].imageUrl.indexOf("https://") === 0
+        ? after.items[0].imageUrl
+        : "";
     const firstItem = Array.isArray(after.items) && after.items[0]
       ? String(after.items[0].name || "").slice(0, 60)
       : "";
@@ -1573,6 +1580,7 @@ async function handleSubOrderStatusChange(event, collectionName) {
             : "order",
           orderId: String(orderId),
           orderStatus: afterStatus,
+          ...(firstImage ? { imageUrl: firstImage } : {}),
           isRead: false,
           createdAt: serverTimestamp(),
         });
@@ -1669,6 +1677,9 @@ async function notifyNewSubOrder(event, kind) {
           message: `${name} x${qty} - please check your orders.`,
           type: "new_order",
           orderId,
+          ...(first.imageUrl && String(first.imageUrl).indexOf("https://") === 0
+            ? { imageUrl: String(first.imageUrl) }
+            : {}),
           isRead: false,
           createdAt: serverTimestamp(),
         });
